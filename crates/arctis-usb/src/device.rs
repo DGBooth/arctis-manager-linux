@@ -60,6 +60,29 @@ impl Headset {
         Ok(())
     }
 
+    /// Query battery levels for the headset and charging bay.
+    ///
+    /// Returns `(headset_pct, bay_pct, charging)` where percentages are 0–100,
+    /// or `None` if the headset is not linked or no response arrives.
+    pub fn read_battery(&self) -> Option<(u8, u8, bool)> {
+        if self.send(&Command::QueryBatteryStatus).is_err() {
+            return None;
+        }
+        for _ in 0..20 {
+            match self.read_event() {
+                Ok(Some(HeadsetEvent::BatteryStatus { headset, bay, charging })) => {
+                    // Scale 0–8 → 0–100
+                    let h = (headset as u16 * 100 / 8) as u8;
+                    let b = (bay as u16 * 100 / 8) as u8;
+                    return Some((h, b, charging));
+                }
+                Ok(_) => {}
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+
     /// Check whether the headset is wirelessly linked to the base station.
     ///
     /// Sends `QueryWirelessStatus` (`06 b7`) which the base station always

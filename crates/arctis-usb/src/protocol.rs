@@ -36,8 +36,10 @@ pub enum Command {
     SetEqCustom(EqBands),
     /// TODO: VERIFY. Enable/disable notification sounds from the headset.
     SetNotificationSound(bool),
-    /// TODO: VERIFY. Request a battery status packet from the headset.
-    RequestBatteryStatus,
+    /// VERIFIED. Query battery status for headset and charging bay.
+    /// Response: byte[6] = headset level (0–8), byte[7] = bay level (0–8),
+    /// byte[2] = charging flag (0x01 = charging).
+    QueryBatteryStatus,
     /// VERIFIED. Query the current wireless link state.
     /// The base station replies with byte[1]=0xb7, byte[2]=0x00 (unlinked)
     /// or non-zero (linked). Works whether the headset is on or off.
@@ -96,9 +98,9 @@ impl Command {
             Command::SetNotificationSound(on) => {
                 buf[0] = 0x06; buf[1] = 0x47; buf[2] = *on as u8;
             }
-            // TODO: VERIFY byte sequence
-            Command::RequestBatteryStatus => {
-                buf[0] = 0x06; buf[1] = 0xb1;
+            // VERIFIED
+            Command::QueryBatteryStatus => {
+                buf[0] = 0x06; buf[1] = 0xb0;
             }
             // VERIFIED
             Command::QueryWirelessStatus => {

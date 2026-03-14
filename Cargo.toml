@@ -2,6 +2,7 @@
 members = [
     "crates/arctis-usb",
     "crates/arctis-cli",
+    "crates/arctis-gui",
 ]
 resolver = "2"
 

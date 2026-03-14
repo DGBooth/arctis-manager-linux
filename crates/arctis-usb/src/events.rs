@@ -13,9 +13,10 @@ pub enum HeadsetEvent {
     /// byte[2] == 0x00 → unlinked; non-zero → linked.
     WirelessStatus { linked: bool },
 
-    /// TODO: VERIFY packet format.
-    /// Battery level 0–100, and whether the headset is on charge.
-    BatteryStatus { level: u8, charging: bool },
+    /// VERIFIED: Battery status response to QueryBatteryStatus (06 b0).
+    /// Levels are on a 0–8 scale (8 = full).
+    /// charging: byte[2] == 0x01 means the headset is on charge.
+    BatteryStatus { headset: u8, bay: u8, charging: bool },
 
     /// An unrecognised packet — logged for protocol debugging.
     Unknown([u8; 64]),
@@ -37,10 +38,14 @@ impl HeadsetEvent {
             (0x06 | 0x07, 0xb7) => Some(HeadsetEvent::WirelessStatus {
                 linked: buf[2] != 0x00,
             }),
-            // TODO: VERIFY — byte sequence and field layout for battery response
-            (0x07, 0xb1) => Some(HeadsetEvent::BatteryStatus {
-                level: buf[2].min(100),
-                charging: buf[3] == 0x01,
+            // VERIFIED: response to QueryBatteryStatus (06 b0).
+            // byte[2]: charging state (0x01 = charging).
+            // byte[6]: headset battery level (0–8 scale).
+            // byte[7]: bay battery level (0–8 scale).
+            (0x06, 0xb0) => Some(HeadsetEvent::BatteryStatus {
+                headset: buf[6].min(8),
+                bay: buf[7].min(8),
+                charging: buf[2] == 0x01,
             }),
             // Ignore all-zero timeout packets
             (0x00, _) => None,

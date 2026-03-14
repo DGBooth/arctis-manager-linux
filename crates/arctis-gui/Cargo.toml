@@ -1,0 +1,14 @@
+[package]
+name = "arctis-gui"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "arctis-gui"
+path = "src/main.rs"
+
+[dependencies]
+arctis-usb = { path = "../arctis-usb" }
+eframe = "0.33"
+egui = "0.33"
+ksni = "0.2"

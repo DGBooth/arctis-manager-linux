@@ -26,8 +26,10 @@ fn main() {
                 match headset.read_raw() {
                     Ok(Some(buf)) => {
                         seq += 1;
+                        // Trim trailing zero bytes so we see the full meaningful content
+                        let last = buf.iter().rposition(|&b| b != 0).unwrap_or(0);
                         let hex: Vec<String> =
-                            buf[..16].iter().map(|b| format!("{b:02x}")).collect();
+                            buf[..=last].iter().map(|b| format!("{b:02x}")).collect();
                         println!("{seq:<6}  {}", hex.join(" "));
                     }
                     Ok(None) => {}
@@ -35,6 +37,20 @@ fn main() {
                         eprintln!("Read error: {e}");
                         std::process::exit(2);
                     }
+                }
+            }
+        }
+
+        "battery" => {
+            match headset.read_battery() {
+                Some((headset_pct, bay_pct, charging)) => {
+                    let charge_str = if charging { " (charging)" } else { "" };
+                    println!("Headset: {}%{}", headset_pct, charge_str);
+                    println!("Bay:     {}%", bay_pct);
+                }
+                None => {
+                    eprintln!("No battery response (headset not linked?).");
+                    std::process::exit(1);
                 }
             }
         }
@@ -66,8 +82,9 @@ fn main() {
                 match headset.read_raw() {
                     Ok(Some(buf)) => {
                         got_any = true;
+                        let last = buf.iter().rposition(|&b| b != 0).unwrap_or(0);
                         let hex: Vec<String> =
-                            buf[..16].iter().map(|b| format!("{b:02x}")).collect();
+                            buf[..=last].iter().map(|b| format!("{b:02x}")).collect();
                         println!("  {}", hex.join(" "));
                     }
                     Ok(None) => {}
