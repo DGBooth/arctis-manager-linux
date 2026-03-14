@@ -523,7 +523,7 @@ impl eframe::App for ArctisApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let state = self.state.lock().unwrap().clone();
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        let panel_resp = egui::TopBottomPanel::top("content").show(ctx, |ui| {
             ui.heading("Arctis Nova Pro Wireless");
             ui.separator();
 
@@ -565,6 +565,20 @@ impl eframe::App for ArctisApp {
                     }
                 });
 
+                if state.anc_mode == AncMode::Transparency {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Level");
+                        let mut level = state.transparency_level.clamp(1, 10);
+                        let resp = ui.add(
+                            egui::Slider::new(&mut level, 1..=10).show_value(true),
+                        );
+                        if resp.changed() {
+                            let _ = self.cmd_tx.send(DeviceCmd::SetTransparencyLevel(level));
+                        }
+                    });
+                }
+
                 ui.add_space(8.0);
                 ui.separator();
                 ui.label("Sidetone");
@@ -580,20 +594,6 @@ impl eframe::App for ArctisApp {
                         }
                     }
                 });
-
-                if state.anc_mode == AncMode::Transparency {
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Level");
-                        let mut level = state.transparency_level.clamp(1, 10);
-                        let resp = ui.add(
-                            egui::Slider::new(&mut level, 1..=10).show_value(true),
-                        );
-                        if resp.changed() {
-                            let _ = self.cmd_tx.send(DeviceCmd::SetTransparencyLevel(level));
-                        }
-                    });
-                }
             }
 
             ui.add_space(8.0);
@@ -624,6 +624,15 @@ impl eframe::App for ArctisApp {
                 );
             });
         });
+
+        // Consume remaining space (required after TopBottomPanel).
+        egui::CentralPanel::default().show(ctx, |_| {});
+
+        // Resize window to exactly fit content.
+        let content_height = panel_resp.response.rect.height();
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
+            egui::vec2(280.0, content_height),
+        ));
 
         ctx.request_repaint_after(Duration::from_secs(1));
     }
@@ -673,7 +682,7 @@ fn open_window(
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Arctis Nova Pro")
-            .with_inner_size([280.0, 340.0])
+            .with_inner_size([280.0, 120.0])
             .with_resizable(false),
         run_and_return: true,
         ..Default::default()
