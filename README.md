@@ -1,196 +1,145 @@
-# Arctis on Linux
+# Arctis Nova Pro Wireless — Linux Manager
 
-This project serves to document my journey and progress in reverse engineering the USB protocol for the SteelSeries Acrtis Nova Pro Wireless gaming headset, with the ultimate goal of supporting this hardware on Linux. 
+A Linux system tray application for the SteelSeries Arctis Nova Pro Wireless headset, providing the features normally only available through SteelSeries GG on Windows.
 
-As a goal for this project, I would like to support:
-1. Enable the chat/game fader on the device, because fading between discord and my current game is a necessity for me.
-    1. This functionality is not available on the headset by default, and is explicitly enabled when connected to the Sonar feature of the SteelSeries GG client.
-1. Read the chat/game fader state from the device
-    1. Reading the state of the fader allows us to control a software mixer natively form the headset's interface.
-1. Provide two audio outputs to pick from on linux, a `Game` output and a `Chat` output.
-    1. The fader state on the headset should control the volume of these audio outputs
-    1. The outputs should be mixed together and fead to the headset's primary audio stream
+## Credits
 
-# Device Overview
+This project builds on the original protocol research by **Daniel Fanara** ([@dfanara](https://github.com/dfanara)), whose work documented the USB descriptor and discovered the ChatMix HID protocol. His original repository — [dfanara/Arctis-on-Linux](https://github.com/dfanara/Arctis-on-Linux) — is the base this was forked from. The `LICENSE` and original protocol documentation are his.
+
+The following was discovered and implemented on top of that foundation:
+- Wireless link detection (`06 b7`)
+- Battery status for both headset and charging bay (`06 b0`)
+- Noise control — ANC and Transparency mode (`06 bd`)
+- Transparency level (`06 b9`)
+- Sidetone (`06 39`)
+- Full Rust implementation with PipeWire ChatMix routing and system tray
+
+---
+
+## Features
+
+- **System tray icon** — colour-coded connection status (green / amber / grey), with ANC mode toggle in the context menu
+- **Battery monitoring** — separate levels for the active headset and the charging bay, with charging indicator
+- **ChatMix routing** — the physical ChatMix dial on the base station controls the relative volume of two PipeWire sinks in real time, automatically switching the system default output to the headset on connect and restoring it on disconnect
+- **Noise control** — toggle ANC, Transparency, or Off from the tray or the GUI
+- **Transparency level** — fine-grained slider (1–10) when Transparency mode is active
+- **Sidetone** — Off / Low / Medium / High
+- **Auto sink setup** — detects the Arctis headset sink automatically and creates a virtual `Arctis Chat` PipeWire sink on launch; no manual audio configuration required
+
+---
+
+## Requirements
+
+- Linux with PipeWire (tested on Arch Linux / KDE Plasma Wayland)
+- Rust toolchain (`rustup` recommended)
+- `libdbus` (for the system tray — usually already present)
+
+---
+
+## Setup
+
+### 1. udev rule (non-root USB access)
+
+```bash
+sudo cp udev/70-arctis-nova.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+```
+
+The rule grants access to members of the `users` group. Adjust `GROUP=` in the rule file if your system uses a different group (e.g. `plugdev`).
+
+### 2. Build
+
+```bash
+cargo build --release -p arctis-gui
+```
+
+### 3. Run
+
+```bash
+./target/release/arctis-gui
+```
+
+The app starts in the system tray. Left-click the icon or select **Show** from the context menu to open the GUI window. The window can be closed freely — the app continues running in the tray.
+
+### 4. Audio routing (ChatMix)
+
+On first launch the app will:
+
+1. Detect the Arctis headset sink automatically via `pactl`
+2. Create a virtual **Arctis Chat** PipeWire sink that routes through the headset
+3. Save both sink names to `~/.config/arctis/config.toml`
+
+Route your chat application (e.g. Discord) to the **Arctis Chat** sink using your audio mixer (e.g. `pavucontrol` or KDE Audio Settings). Game audio goes directly to the headset sink. The ChatMix dial then controls both volumes independently.
+
+Sink names can be overridden in the GUI under **⚙ Sink settings** if auto-detection picks the wrong device.
+
+---
+
+## Protocol reference
+
+All communication is via USB HID Interface 4 on the base station (`VID=0x1038`, `PID=0x12e0`).
+
+| Direction | Endpoint | Description |
+|-----------|----------|-------------|
+| Host → Device | `0x04` (OUT) | Commands |
+| Device → Host | `0x84` (IN)  | Events / responses |
+
+Packets are 64 bytes, zero-padded. Commands use prefix `0x06`; spontaneous device events use `0x07`.
+
+### Commands (host → device)
+
+| Packet | Description |
+|--------|-------------|
+| `06 49 01` | Enable ChatMix |
+| `06 49 00` | Disable ChatMix |
+| `06 b7` | Query wireless link status |
+| `06 b0` | Query battery status |
+| `06 bd 00` | Set noise control: Off |
+| `06 bd 01` | Set noise control: Transparency |
+| `06 bd 02` | Set noise control: ANC |
+| `06 b9 01`–`06 b9 0a` | Set transparency level (1–10) |
+| `06 39 00` | Set sidetone: Off |
+| `06 39 01` | Set sidetone: Low |
+| `06 39 02` | Set sidetone: Medium |
+| `06 39 03` | Set sidetone: High |
+
+### Events (device → host)
+
+| Packet | Description |
+|--------|-------------|
+| `07 b7 00` | Wireless link: unlinked |
+| `07 b7 XX` (XX ≠ 0) | Wireless link: linked |
+| `06 b0 CC 00 01 00 04 HL BL ...` | Battery — `HL` headset level (0–8), `BL` bay level (0–8), `CC=01` charging |
+| `07 45 GG CC` | ChatMix changed — `GG` game (0–100), `CC` chat (0–100); both `0x64` at centre |
+| `07 bd 00` | Noise control changed: Off |
+| `07 bd 01` | Noise control changed: Transparency |
+| `07 bd 02` | Noise control changed: ANC |
+| `07 b9 01`–`07 b9 0a` | Transparency level changed (1–10) |
+| `07 39` | Sidetone changed: Off |
+| `07 39 01`–`07 39 03` | Sidetone changed: Low / Medium / High |
+
+### Notes
+
+- The base station is always the USB device; the wireless headset link is separate and must be probed via `06 b7`.
+- Battery levels are on a 0–8 scale (`* 100 / 8` for a percentage).
+- `06 bd 00` sets noise control to Off — there is no distinct query command. Track state from inbound `07 bd` events instead.
+- The base station will reboot if sent unknown command bytes. Only probe commands listed above.
+
+---
+
+## Device descriptor
+
+For reference, the full USB descriptor for the base station (from Daniel Fanara's original research):
 
 ```
-DEVICE ID 1038:12e0 on Bus 000 Address 001 =================
- bLength                :   0x12 (18 bytes)
- bDescriptorType        :    0x1 Device
- bcdUSB                 :  0x200 USB 2.0
- bDeviceClass           :    0x0 Specified at interface
- bDeviceSubClass        :    0x0
- bDeviceProtocol        :    0x0
- bMaxPacketSize0        :   0x40 (64 bytes)
- idVendor               : 0x1038
- idProduct              : 0x12e0
- bcdDevice              :  0x130 Device 1.3
- iManufacturer          :    0x1 SteelSeries
- iProduct               :    0x2 Arctis Nova Pro Wireless
- iSerialNumber          :    0x0
+DEVICE ID 1038:12e0 on Bus 000 Address 001
+ idVendor               : 0x1038  SteelSeries
+ idProduct              : 0x12e0  Arctis Nova Pro Wireless
  bNumConfigurations     :    0x1
-  CONFIGURATION 1: 500 mA ==================================
-   bLength              :    0x9 (9 bytes)
-   bDescriptorType      :    0x2 Configuration
-   wTotalLength         :  0x12f (303 bytes)
-   bNumInterfaces       :    0x5
-   bConfigurationValue  :    0x1
-   iConfiguration       :    0x0
-   bmAttributes         :   0x80 Bus Powered
-   bMaxPower            :   0xfa (500 mA)
-    INTERFACE 0: Audio =====================================
-     bLength            :    0x9 (9 bytes)
-     bDescriptorType    :    0x4 Interface
-     bInterfaceNumber   :    0x0
-     bAlternateSetting  :    0x0
-     bNumEndpoints      :    0x1
-     bInterfaceClass    :    0x1 Audio
-     bInterfaceSubClass :    0x1
-     bInterfaceProtocol :    0x0
-     iInterface         :    0x0
-      ENDPOINT 0x81: Interrupt IN ==========================
-       bLength          :    0x9 (7 bytes)
-       bDescriptorType  :    0x5 Endpoint
-       bEndpointAddress :   0x81 IN
-       bmAttributes     :    0x3 Interrupt
-       wMaxPacketSize   :    0x8 (8 bytes)
-       bInterval        :    0x8
-    INTERFACE 1: Audio =====================================
-     bLength            :    0x9 (9 bytes)
-     bDescriptorType    :    0x4 Interface
-     bInterfaceNumber   :    0x1
-     bAlternateSetting  :    0x0
-     bNumEndpoints      :    0x0
-     bInterfaceClass    :    0x1 Audio
-     bInterfaceSubClass :    0x2
-     bInterfaceProtocol :    0x0
-     iInterface         :    0x0
-    INTERFACE 1, 1: Audio ==================================
-     bLength            :    0x9 (9 bytes)
-     bDescriptorType    :    0x4 Interface
-     bInterfaceNumber   :    0x1
-     bAlternateSetting  :    0x1
-     bNumEndpoints      :    0x1
-     bInterfaceClass    :    0x1 Audio
-     bInterfaceSubClass :    0x2
-     bInterfaceProtocol :    0x0
-     iInterface         :    0x0
-      ENDPOINT 0x82: Isochronous IN ========================
-       bLength          :    0x9 (7 bytes)
-       bDescriptorType  :    0x5 Endpoint
-       bEndpointAddress :   0x82 IN
-       bmAttributes     :    0xd Isochronous
-       wMaxPacketSize   :   0x60 (96 bytes)
-       bInterval        :    0x1
-    INTERFACE 2: Audio =====================================
-     bLength            :    0x9 (9 bytes)
-     bDescriptorType    :    0x4 Interface
-     bInterfaceNumber   :    0x2
-     bAlternateSetting  :    0x0
-     bNumEndpoints      :    0x0
-     bInterfaceClass    :    0x1 Audio
-     bInterfaceSubClass :    0x2
-     bInterfaceProtocol :    0x0
-     iInterface         :    0x0
-    INTERFACE 2, 1: Audio ==================================
-     bLength            :    0x9 (9 bytes)
-     bDescriptorType    :    0x4 Interface
-     bInterfaceNumber   :    0x2
-     bAlternateSetting  :    0x1
-     bNumEndpoints      :    0x1
-     bInterfaceClass    :    0x1 Audio
-     bInterfaceSubClass :    0x2
-     bInterfaceProtocol :    0x0
-     iInterface         :    0x0
-      ENDPOINT 0x2: Isochronous OUT ========================
-       bLength          :    0x9 (7 bytes)
-       bDescriptorType  :    0x5 Endpoint
-       bEndpointAddress :    0x2 OUT
-       bmAttributes     :    0xd Isochronous
-       wMaxPacketSize   :  0x120 (288 bytes)
-       bInterval        :    0x1
-    INTERFACE 2, 2: Audio ==================================
-     bLength            :    0x9 (9 bytes)
-     bDescriptorType    :    0x4 Interface
-     bInterfaceNumber   :    0x2
-     bAlternateSetting  :    0x2
-     bNumEndpoints      :    0x1
-     bInterfaceClass    :    0x1 Audio
-     bInterfaceSubClass :    0x2
-     bInterfaceProtocol :    0x0
-     iInterface         :    0x0
-      ENDPOINT 0x2: Isochronous OUT ========================
-       bLength          :    0x9 (7 bytes)
-       bDescriptorType  :    0x5 Endpoint
-       bEndpointAddress :    0x2 OUT
-       bmAttributes     :    0xd Isochronous
-       wMaxPacketSize   :   0xc0 (192 bytes)
-       bInterval        :    0x1
-    INTERFACE 3: Human Interface Device ====================
-     bLength            :    0x9 (9 bytes)
-     bDescriptorType    :    0x4 Interface
-     bInterfaceNumber   :    0x3
-     bAlternateSetting  :    0x0
-     bNumEndpoints      :    0x1
-     bInterfaceClass    :    0x3 Human Interface Device
-     bInterfaceSubClass :    0x0
-     bInterfaceProtocol :    0x0
-     iInterface         :    0x0
-      ENDPOINT 0x83: Interrupt IN ==========================
-       bLength          :    0x7 (7 bytes)
-       bDescriptorType  :    0x5 Endpoint
-       bEndpointAddress :   0x83 IN
-       bmAttributes     :    0x3 Interrupt
-       wMaxPacketSize   :    0x2 (2 bytes)
-       bInterval        :   0x10
-    INTERFACE 4: Human Interface Device ====================
-     bLength            :    0x9 (9 bytes)
-     bDescriptorType    :    0x4 Interface
-     bInterfaceNumber   :    0x4
-     bAlternateSetting  :    0x0
-     bNumEndpoints      :    0x2
-     bInterfaceClass    :    0x3 Human Interface Device
-     bInterfaceSubClass :    0x0
-     bInterfaceProtocol :    0x0
-     iInterface         :    0x0
-      ENDPOINT 0x84: Interrupt IN ==========================
-       bLength          :    0x7 (7 bytes)
-       bDescriptorType  :    0x5 Endpoint
-       bEndpointAddress :   0x84 IN
-       bmAttributes     :    0x3 Interrupt
-       wMaxPacketSize   :   0x40 (64 bytes)
-       bInterval        :   0x10
-      ENDPOINT 0x4: Interrupt OUT ==========================
-       bLength          :    0x7 (7 bytes)
-       bDescriptorType  :    0x5 Endpoint
-       bEndpointAddress :    0x4 OUT
-       bmAttributes     :    0x3 Interrupt
-       wMaxPacketSize   :   0x40 (64 bytes)
-       bInterval        :   0x10
+  INTERFACE 0–2: Audio (isochronous audio I/O)
+  INTERFACE 3: HID (2-byte interrupt, volume wheel)
+  INTERFACE 4: HID (64-byte interrupt IN/OUT — control interface)
+    ENDPOINT 0x84: Interrupt IN  (64 bytes, interval 0x10)
+    ENDPOINT 0x04: Interrupt OUT (64 bytes, interval 0x10)
 ```
-
-# Protocol Overview
-
-At first glance, it appears that the SteelSeries GG software primarily communicates with the headset via the HID interface (Interface 4), writing HID packets to the `0x4` endpoint. The packets have a data length of 64 bytes, and are zero filled at the end of the packet.
-
-I will refer to the `Interrupt OUT` (Endpoint 0x4) interface on the device as `HID OUT`.
-
-The `Interrupt IN` (Endpoint 0x84) interface is used by the headset control box to relay state back to the SteelSeries GG client. I will refer to this endpoint as `HID IN`
-
-## Controlling the Chat Mixer
-
-The Chat Mixer can be controlled via the `HID OUT` endpoint by sending the following packet:
-
-1. ENABLE CHAT MIXER: `0x06 0x49 0x01`
-1. DISABLE CHAT MIXER `0x06 0x49 0x00`
-
-Don't forget the packets are zero filled at the end to 64 bytes.
-
-By enabling the chat mixer, we allow both the headset and the receiver to switch to the mixer option, and fade between game and chat outputs. This implementation appears to be software only, with all of the fading taking place on the Computer itself via the SteelSeries sonar software.
-
-We can listen for changes to the mixer levels by listening to incoming interrupts on 0x84 (`HID IN`). More data to come on this later, but in short, the mixer status packet is in this format:
-
-1. `0x07 0x45 <GAME VOLUME> <CHAT VOLUME>`
-    1. where `<GAME VOLUME>` is between (inclusive) 0x00 and 0x64 (0-100 decimal)
-    1. where `<CHAT VOLUME>` is between (inclusive) 0x00 and 0x64 (0-100 decimal)
-1. When the mixer is exactly in the center, both GAME and CHAT volume are `0x64` or `100%`.
