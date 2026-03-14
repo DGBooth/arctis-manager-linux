@@ -4,4 +4,4 @@ pub mod protocol;
 
 pub use device::{DeviceError, Headset};
 pub use events::HeadsetEvent;
-pub use protocol::{Command, EqBands, EqPreset};
+pub use protocol::{AncMode, Command, EqBands, EqPreset, SidetoneLevel};

@@ -1,5 +1,7 @@
 //! Parsing of HID IN packets (endpoint 0x84) into structured events.
 
+use crate::protocol::{AncMode, SidetoneLevel};
+
 /// Events received from the headset.
 #[derive(Debug, Clone)]
 pub enum HeadsetEvent {
@@ -17,6 +19,16 @@ pub enum HeadsetEvent {
     /// Levels are on a 0–8 scale (8 = full).
     /// charging: byte[2] == 0x01 means the headset is on charge.
     BatteryStatus { headset: u8, bay: u8, charging: bool },
+
+    /// VERIFIED: Sidetone level changed (spontaneous or response to SetSidetone).
+    SidetoneChanged(SidetoneLevel),
+
+    /// VERIFIED: ANC / transparency mode changed (spontaneous or query response).
+    AncModeChanged(AncMode),
+
+    /// VERIFIED: Transparency level changed (spontaneous or query response).
+    /// Range 1–10 (0x01–0x0a).
+    TransparencyLevel(u8),
 
     /// An unrecognised packet — logged for protocol debugging.
     Unknown([u8; 64]),
@@ -47,6 +59,18 @@ impl HeadsetEvent {
                 bay: buf[7].min(8),
                 charging: buf[2] == 0x01,
             }),
+            // VERIFIED: Sidetone level — spontaneous (07) or response to SetSidetone (06).
+            (0x06 | 0x07, 0x39) => Some(HeadsetEvent::SidetoneChanged(
+                SidetoneLevel::from_byte(buf[2]),
+            )),
+            // VERIFIED: ANC/transparency mode — spontaneous (07) or query response (06).
+            (0x06 | 0x07, 0xbd) => Some(HeadsetEvent::AncModeChanged(
+                AncMode::from_byte(buf[2]),
+            )),
+            // VERIFIED: Transparency level — spontaneous (07) or query response (06).
+            (0x06 | 0x07, 0xb9) => Some(HeadsetEvent::TransparencyLevel(
+                buf[2].clamp(1, 10),
+            )),
             // Ignore all-zero timeout packets
             (0x00, _) => None,
             _ => {

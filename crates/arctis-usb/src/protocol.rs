@@ -17,6 +17,70 @@ pub const PACKET_SIZE: usize = 64;
 pub const READ_TIMEOUT_MS: u64 = 100;
 pub const WRITE_TIMEOUT_MS: u64 = 1000;
 
+/// Sidetone level — how much of the microphone is fed back into the headphones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SidetoneLevel {
+    /// Sidetone off. VERIFIED: byte value 0x00.
+    #[default]
+    Off,
+    /// Low sidetone. VERIFIED: byte value 0x01.
+    Low,
+    /// Medium sidetone. VERIFIED: byte value 0x02.
+    Medium,
+    /// High sidetone. VERIFIED: byte value 0x03.
+    High,
+}
+
+impl SidetoneLevel {
+    pub fn from_byte(b: u8) -> Self {
+        match b {
+            0x01 => Self::Low,
+            0x02 => Self::Medium,
+            0x03 => Self::High,
+            _    => Self::Off,
+        }
+    }
+
+    pub fn as_byte(self) -> u8 {
+        match self {
+            Self::Off    => 0x00,
+            Self::Low    => 0x01,
+            Self::Medium => 0x02,
+            Self::High   => 0x03,
+        }
+    }
+}
+
+/// Active Noise Cancellation / Transparency mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AncMode {
+    /// Neither ANC nor transparency active. VERIFIED: byte value 0x00.
+    #[default]
+    Off,
+    /// Transparency mode (hear-through). VERIFIED: byte value 0x01.
+    Transparency,
+    /// Active Noise Cancellation. VERIFIED: byte value 0x02.
+    Anc,
+}
+
+impl AncMode {
+    pub fn from_byte(b: u8) -> Self {
+        match b {
+            0x01 => Self::Transparency,
+            0x02 => Self::Anc,
+            _    => Self::Off,
+        }
+    }
+
+    pub fn as_byte(self) -> u8 {
+        match self {
+            Self::Off          => 0x00,
+            Self::Transparency => 0x01,
+            Self::Anc          => 0x02,
+        }
+    }
+}
+
 /// Commands sent to the headset via HID OUT (endpoint 0x04).
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -24,8 +88,8 @@ pub enum Command {
     EnableChatMix,
     /// VERIFIED: Disable the chat/game fader.
     DisableChatMix,
-    /// TODO: VERIFY. Sidetone level 0–128 (0 = off, 128 = max).
-    SetSidetone(u8),
+    /// VERIFIED: Set sidetone level.
+    SetSidetone(SidetoneLevel),
     /// TODO: VERIFY. Enable/disable the LED on the receiver.
     SetLed(bool),
     /// TODO: VERIFY. Auto power-off delay in minutes (0 = disabled, max 90).
@@ -44,6 +108,16 @@ pub enum Command {
     /// The base station replies with byte[1]=0xb7, byte[2]=0x00 (unlinked)
     /// or non-zero (linked). Works whether the headset is on or off.
     QueryWirelessStatus,
+    /// VERIFIED: Set ANC / transparency mode.
+    /// Confirmed from captured headset button presses:
+    ///   0x00 = off, 0x01 = transparency, 0x02 = ANC.
+    SetAncMode(AncMode),
+    /// VERIFIED: Query current ANC mode. Response: 07 bd XX.
+    QueryAncMode,
+    /// VERIFIED: Set transparency level 1–10 (0x01–0x0a).
+    SetTransparencyLevel(u8),
+    /// VERIFIED: Query current transparency level. Response: 07 b9 XX.
+    QueryTransparencyLevel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,9 +145,9 @@ impl Command {
             Command::DisableChatMix => {
                 buf[0] = 0x06; buf[1] = 0x49; buf[2] = 0x00;
             }
-            // TODO: VERIFY byte sequence
+                // VERIFIED
             Command::SetSidetone(level) => {
-                buf[0] = 0x06; buf[1] = 0x39; buf[2] = *level;
+                buf[0] = 0x06; buf[1] = 0x39; buf[2] = level.as_byte();
             }
             // TODO: VERIFY byte sequence
             Command::SetLed(on) => {
@@ -105,6 +179,22 @@ impl Command {
             // VERIFIED
             Command::QueryWirelessStatus => {
                 buf[0] = 0x06; buf[1] = 0xb7;
+            }
+            // VERIFIED
+            Command::SetAncMode(mode) => {
+                buf[0] = 0x06; buf[1] = 0xbd; buf[2] = mode.as_byte();
+            }
+            // VERIFIED
+            Command::QueryAncMode => {
+                buf[0] = 0x06; buf[1] = 0xbd;
+            }
+            // VERIFIED
+            Command::SetTransparencyLevel(level) => {
+                buf[0] = 0x06; buf[1] = 0xb9; buf[2] = (*level).clamp(1, 10);
+            }
+            // VERIFIED
+            Command::QueryTransparencyLevel => {
+                buf[0] = 0x06; buf[1] = 0xb9;
             }
         }
         buf
