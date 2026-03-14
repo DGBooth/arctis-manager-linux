@@ -1,0 +1,11 @@
+[package]
+name = "arctis-cli"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "arctis"
+path = "src/main.rs"
+
+[dependencies]
+arctis-usb = { path = "../arctis-usb" }

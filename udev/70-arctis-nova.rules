@@ -1,0 +1,4 @@
+# SteelSeries Arctis Nova Pro Wireless — allow non-root USB access for Interface 4 (HID control)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="12e0", MODE="0660", GROUP="plugdev"
+# Also cover the hidraw nodes exposed by the kernel HID driver
+KERNEL=="hidraw*", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="12e0", MODE="0660", GROUP="plugdev"

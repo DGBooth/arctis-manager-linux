@@ -1,0 +1,10 @@
+[workspace]
+members = [
+    "crates/arctis-usb",
+    "crates/arctis-cli",
+]
+resolver = "2"
+
+[workspace.dependencies]
+log = "0.4"
+thiserror = "2"
