@@ -1,7 +1,7 @@
 use arctis_usb::{AncMode, Command, DeviceError, Headset, HeadsetEvent, SidetoneLevel};
 use eframe::egui;
 use std::sync::{Arc, Mutex};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::Duration;
 
@@ -127,7 +127,7 @@ fn ensure_chat_sink(game_sink: &str) -> bool {
             "load-module",
             "module-virtual-sink",
             &format!("sink_name={CHAT_SINK_NAME}"),
-            "sink_properties=device.description=Arctis\\ Chat",
+            "sink_properties=device.description=\"Arctis Chat\"",
             &format!("master={game_sink}"),
         ])
         .status()
