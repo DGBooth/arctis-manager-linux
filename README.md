@@ -46,7 +46,7 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
 
-The rule grants access to members of the `users` group. Adjust `GROUP=` in the rule file if your system uses a different group (e.g. `plugdev`).
+The rule uses `TAG+="uaccess"` which grants access based on your active login session (systemd-logind). No group membership is required.
 
 ### 2. Build
 
